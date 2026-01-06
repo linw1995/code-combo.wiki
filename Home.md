@@ -1,1 +1,1 @@
-Welcome to the code-combo wiki!
+Welcome to the CoCo wiki!
