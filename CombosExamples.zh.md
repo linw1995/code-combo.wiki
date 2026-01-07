@@ -197,12 +197,12 @@ coco record "git branch -m $branch"
 
 ```bash
 fail() {
-        coco ask "$1"
+        coco tell "$1"
         exit 1
 }
 
 resp=$(
-        coco ask --reply --schemas 'message:git commit message' <<-EOF
+        coco ask --schemas 'message:git commit message' <<-EOF
                 # Apply Git Commit with Proper Message
 
                 Check the output of the commands provided before and
@@ -219,5 +219,5 @@ coco record "git commit -F - <<< $escaped"
 
 分两种场景
 
-- 普通的 `ask`，相当于一次 prompt 最终会发给大模型。
-- 等待回复的 `ask --reply --schemas`，相当于一次临时 tool call
+- 普通的 `tell`，相当于一次 prompt 最终会发给大模型。
+- 等待回复的 `ask --schemas`，相当于一次临时 tool call
