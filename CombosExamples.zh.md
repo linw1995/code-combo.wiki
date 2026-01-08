@@ -207,14 +207,12 @@ fail() {
 }
 
 resp=$(
-        coco ask --schemas 'message:git commit message' <<-EOF
-                # Apply Git Commit with Proper Message
+        coco ask --schemas 'message:git commit message' <<EOF
+# 总结缓存的变更，并使用 git 提交合适的消息
 
-                Check the output of the commands provided before and
-                create a well-structured commit message adhering to the established format.
-                Summarize the staged changes concisely and clearly, ensuring the message is formatted professionally.
-                Commit these changes as a single commit. Keep the commit message clean and tidy.
-        EOF
+- 使用的语言，消息格式需要参考之前的提交
+- 总结的 git commit 消息内容需简明扼要，及专业
+EOF
 )
 
 message=$(jq -r '.message' <<<"$resp")
