@@ -57,120 +57,119 @@ coco record "git commit -F - <<< $escaped"
 
 set -e
 
-coco metadata name=reset-dev description="Reset the development environment for specific task" || exit 0
+coco metadata name=reset-dev description="根据新任务重置开发环境" || exit 0
 
 fail() {
-	coco ask "$1"
-	exit 1
+        coco tell "$1"
+        exit 1
 }
 
 is_blank() {
-	[ -z "${1//[[:space:]]/}" ]
+        [ -z "${1//[[:space:]]/}" ]
 }
 
 require_non_empty() {
-	local value="$1"
-	local name="$2"
-	if is_blank "$value" || [ "$value" = "null" ]; then
-		fail "Error: Missing required field: ${name}."
-	fi
+        local value="$1"
+        local name="$2"
+        if is_blank "$value" || [ "$value" = "null" ]; then
+                fail "ERROR: Combo 执行缺少必要参数 ${name}"
+        fi
 }
 
 task_desc="$*"
-require_non_empty "$task_desc" "task description"
+require_non_empty "$task_desc" "任务描述"
 
 in_tmux=false
 if [ -n "${TMUX:-}" ]; then
-	in_tmux=true
+        in_tmux=true
 fi
 
 # Check if git tracked files are dirty
 if ! git diff --quiet || ! git diff --cached --quiet; then
-	# Shows your changes
-	git diff -U0
-	fail "Error: Git tracked files are dirty. It is not safe to rebuild the environment."
+        # Shows your changes
+        git diff -U0
+        fail "ERROR: Git dirty 无法重建。请手动处理。"
 fi
 
 if ! git rev-parse --abbrev-ref --symbolic-full-name @{u} >/dev/null 2>&1; then
-	fail "Error: Current branch has commits not pushed to upstream. Upstream is not set for current branch."
+        fail "ERROR: 远端分支未配置，无法检查提交是否上传，无法重建。请手动处理。"
 fi
 
 unpushed_count=$(git rev-list --count @{u}..HEAD)
 if [ "$unpushed_count" -ne 0 ]; then
-	git log --oneline @{u}..HEAD
-	fail "Error: Current branch has commits not pushed to upstream."
+        git log --oneline @{u}..HEAD
+        fail "ERROR: 有提交未上传至远端，无法重建。请手动处理。"
 fi
 
 ask_args=(
-	--reply
-	--schemas 'branch:git branch new name'
-	--schemas 'message:the reason of new name'
+        --schemas 'branch:git branch new name'
+        --schemas 'message:the reason of new name'
 )
 prompt=$(
-	cat <<-EOF
-		# Reset the environment for next specific task
+        cat <<EOF
+# 根据新任务重置开发环境
 
-		Task description: ${task_desc}
+任务描述: ${task_desc}
 
-		## Git branch naming convention
+## Git branch 命名规范
 
-		Format:
-		<type>/<scope>-<short-desc>
+格式:
+<type>/<scope>-<short-desc>
 
-		Rules:
-		- lowercase only
-		- use '-' as word separator
-		- keep it short and readable (≤50 chars)
-		- no spaces, underscores, or non-ASCII chars
+条件:
+- 只能是小写字母
+- 使用 '-' 连接符
+- 简明扼要
+- 不包含空格，下横线，及非 ASCII 字符
 
-		Common types:
-		feature/   new features
-		fix/       bug fixes
-		hotfix/    urgent production fixes
-		refactor/  refactoring (no behavior change)
-		perf/      performance improvements
-		docs/      documentation
-		test/      tests
-		chore/     tooling / CI / dependencies
+常见类型 type:
+feature    new features
+fix        bug fixes
+hotfix     urgent production fixes
+refactor   refactoring (no behavior change)
+perf       performance improvements
+docs       documentation
+test       tests
+chore      tooling / CI / dependencies
 
-		Examples:
-		feature/ssh-agent-forward
-		fix/tmux-env-sync
-		refactor/vector-file-source
-		chore/nixpkgs-update
-	EOF
+示例:
+feature/ssh-agent-forward
+fix/tmux-env-sync
+refactor/vector-file-source
+chore/nixpkgs-update
+EOF
 )
 
 if [ "$in_tmux" = "true" ]; then
-	ask_args+=(--schemas 'tmux-session:tmux session new name')
-    prompt+=$'\n\n'
-	prompt+=$(
-		cat <<-'EOF'
-			## Tmux session name convention
+        ask_args+=(--schemas 'tmux-session:tmux session new name')
+        prompt+=$'\n\n'
+        prompt+=$(
+                cat <<EOF
+## Tmux session 命名规范
 
-			Replace '/' with '-' in the Git branch name.
-		EOF
-	)
+替换 Git branch 命名中的 '/' 为 '-' 即可。
+EOF
+        )
 fi
 
 resp=$(
-	coco ask "${ask_args[@]}" <<<"$prompt"
+        coco ask "${ask_args[@]}" <<<"$prompt"
 )
 
 if [ "$in_tmux" = "true" ]; then
-	session_name=$(jq -r '."tmux-session"' <<<"$resp")
-	require_non_empty "$session_name" "tmux-session"
-	coco record tmux rename-session "$session_name"
+        session_name=$(jq -r '."tmux-session"' <<<"$resp")
+        require_non_empty "$session_name" "tmux-session"
+        coco record tmux rename-session "$session_name"
 fi
 
 branch=$(jq -r '.branch' <<<"$resp")
 require_non_empty "$branch" "branch"
-coco record "git branch --unset-upstream"
-coco record "git branch -m $branch"
+coco record git branch --unset-upstream
+coco record git branch -m "$branch"
 
 default_remote="origin"
 if ! git remote get-url "$default_remote" >/dev/null 2>&1; then
-	fail "Error: Remote '${default_remote}' is not configured."
+        fail "ERROR: 远端 '${default_remote}' 未配置。"
 fi
 
 git fetch "$default_remote"
