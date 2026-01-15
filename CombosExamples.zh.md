@@ -1,6 +1,7 @@
 # 示例 Combos 说明
 
 - commit.sh 提前执行 pre commit hooks ，总结当前暂存的代码变更，生成 git commit message 并提交。
+- new-post.sh 根据博客的前言，总结并创建博客的新文件，及基本模板。
 - reset-dev.sh 根据开发任务，总结出新的 branch name 和 tmux session 名，并应用。且把分支重置至最新的主分支
 
 ## commit.sh
