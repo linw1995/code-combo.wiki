@@ -10,44 +10,131 @@
 
 set -Ee
 
-coco metadata name=commit description="代码提交" || exit 0
+coco metadata name=commit description="代码提交" thinking=on thinking_budget=2048 || exit 0
 
 if [ -f .pre-commit-config.yaml ]; then
-        on_err() {
-                coco tell <<EOF
+	on_err() {
+		coco tell <<EOF
 如果是格式化类型 checks 失败的话，大概率已经被 checks 自动修复了
 则只需要重新添加修复后的文件即可，再重新检查即可
 EOF
-        }
-        trap on_err ERR
-        if command -v prek &>/dev/null; then
-                coco record prek run
-        elif command -v pre-commit &>/dev/null; then
-                coco record pre-commit run
-        fi
-        trap - ERR
+	}
+	trap on_err ERR
+	if command -v prek &>/dev/null; then
+		coco record prek run
+	elif command -v pre-commit &>/dev/null; then
+		coco record pre-commit run
+	fi
+	trap - ERR
 fi
 
-coco record git status
-
 coco record git log -n 5
+
+resp=$(
+	coco ask --schemas 'lang:language' <<'EOF'
+# 总结 `git log` 输出中主要使用的语言
+
+示例。每行的结尾词汇为输出
+
+- 如果中文单词占多数                    中文
+- If English words are the majority     English
+
+EOF
+)
+lang=$(jq -r '.lang' <<<"$resp")
+
+coco record git status
 
 coco record git diff --staged --stat
 
 coco record git diff --staged
 
 resp=$(
-        coco ask --schemas 'message:git commit message' <<EOF
+	coco ask --schemas 'message:git commit message' <<EOF
 # 总结缓存的变更，并使用 git 提交合适的消息
 
-- 使用的语言，消息格式需要参考之前的提交
+- 主要使用语言: $lang
+- 消息格式需要参考之前的提交
+- 消息不能包含 '#' + 数字 和 '@' + 用户名 ，除非有要求
 - 总结的 git commit 消息内容需简明扼要，及专业
 EOF
 )
 
 message=$(jq -r '.message' <<<"$resp")
 escaped=$(printf '%q' "$message")
-coco record "git commit -F - <<< $escaped"
+coco record "git commit -n -F - <<< $escaped"
+```
+
+## new-post.sh
+
+```bash
+#!/usr/bin/env bash
+
+set -Ee
+
+coco metadata name=new-post description="新博客" thinking=on thinking_budget=2048 || exit 0
+
+fail() {
+	coco tell "$1"
+	exit 1
+}
+
+require_non_empty() {
+	local value="$1"
+	local name="$2"
+	if [ -z "${value//[[:space]]/}" ] || [ "$value" = "null" ]; then
+		fail "ERROR: Combo 执行缺少必要参数 ${name}"
+	fi
+}
+
+blog_desc="$*"
+require_non_empty "$blog_desc" "博客的前言"
+
+resp=$(
+	coco ask --schemas 'name:filename' --schemas 'title:title' --schemas 'tags: tag names in json array' <<EOF
+# 根据博客的前言，新增博客文件
+
+博客的前言： ${blog_desc}
+
+示例：
+
+- 总结了一下 Rust 在 Neovim 中的开发配置
+
+  name: neovim-rust-setup-guide
+  title: Neovim 使用 Rust 语言开发配置指南
+  tags: ["rust", "neovim"]
+
+EOF
+)
+
+name=$(jq -r '.name' <<<"$resp")
+
+# 检查目录是否存在，不存在则新建
+# 检查目录是否存在，存在则报错退出
+if [ -d "./content/${name}" ]; then
+	fail "ERROR: 目录 ./content/${name} 已存在"
+fi
+mkdir -p "./content/${name}"
+
+today=$(date '+%Y-%m-%d')
+title=$(jq -r '.title' <<<"$resp")
+tags=$(jq -r '.tags' <<<"$resp")
+
+content=$(
+	cat <<EOF
++++
+title = "${title}"
+date = "${today}"
+updated = "${today}"
+
+[taxonomies]
+tags = ${tags}
++++
+EOF
+)
+escaped=$(printf '%q' "$content")
+
+coco record "cat >./content/${name}/index.md <<<$escaped"
 ```
 
 ## reset-dev.sh
@@ -60,20 +147,20 @@ set -e
 coco metadata name=reset-dev description="根据新任务重置开发环境" || exit 0
 
 fail() {
-        coco tell "$1"
-        exit 1
+	coco tell "$1"
+	exit 1
 }
 
 is_blank() {
-        [ -z "${1//[[:space:]]/}" ]
+	[ -z "${1//[[:space:]]/}" ]
 }
 
 require_non_empty() {
-        local value="$1"
-        local name="$2"
-        if is_blank "$value" || [ "$value" = "null" ]; then
-                fail "ERROR: Combo 执行缺少必要参数 ${name}"
-        fi
+	local value="$1"
+	local name="$2"
+	if is_blank "$value" || [ "$value" = "null" ]; then
+		fail "ERROR: Combo 执行缺少必要参数 ${name}"
+	fi
 }
 
 task_desc="$*"
@@ -81,32 +168,32 @@ require_non_empty "$task_desc" "任务描述"
 
 in_tmux=false
 if [ -n "${TMUX:-}" ]; then
-        in_tmux=true
+	in_tmux=true
 fi
 
 # Check if git tracked files are dirty
 if ! git diff --quiet || ! git diff --cached --quiet; then
-        # Shows your changes
-        git diff -U0
-        fail "ERROR: Git dirty 无法重建。请手动处理。"
+	# Shows your changes
+	git diff -U0
+	fail "ERROR: Git dirty 无法重建。请手动处理。"
 fi
 
 if ! git rev-parse --abbrev-ref --symbolic-full-name @{u} >/dev/null 2>&1; then
-        fail "ERROR: 远端分支未配置，无法检查提交是否上传，无法重建。请手动处理。"
+	fail "ERROR: 远端分支未配置，无法检查提交是否上传，无法重建。请手动处理。"
 fi
 
 unpushed_count=$(git rev-list --count @{u}..HEAD)
 if [ "$unpushed_count" -ne 0 ]; then
-        git log --oneline @{u}..HEAD
-        fail "ERROR: 有提交未上传至远端，无法重建。请手动处理。"
+	git log --oneline @{u}..HEAD
+	fail "ERROR: 有提交未上传至远端，无法重建。请手动处理。"
 fi
 
 ask_args=(
-        --schemas 'branch:git branch new name'
-        --schemas 'message:the reason of new name'
+	--schemas 'branch:git branch new name'
+	--schemas 'message:the reason of new name'
 )
 prompt=$(
-        cat <<EOF
+	cat <<EOF
 # 根据新任务重置开发环境
 
 任务描述: ${task_desc}
@@ -141,25 +228,25 @@ EOF
 )
 
 if [ "$in_tmux" = "true" ]; then
-        ask_args+=(--schemas 'tmux-session:tmux session new name')
-        prompt+=$'\n\n'
-        prompt+=$(
-                cat <<EOF
+	ask_args+=(--schemas 'tmux-session:tmux session new name')
+	prompt+=$'\n\n'
+	prompt+=$(
+		cat <<EOF
 ## Tmux session 命名规范
 
-替换 Git branch 命名中的 '/' 为 '-' 即可。
+直接使用 Git branch 命名即可。
 EOF
-        )
+	)
 fi
 
 resp=$(
-        coco ask "${ask_args[@]}" <<<"$prompt"
+	coco ask "${ask_args[@]}" <<<"$prompt"
 )
 
 if [ "$in_tmux" = "true" ]; then
-        session_name=$(jq -r '."tmux-session"' <<<"$resp")
-        require_non_empty "$session_name" "tmux-session"
-        coco record tmux rename-session "$session_name"
+	session_name=$(jq -r '."tmux-session"' <<<"$resp")
+	require_non_empty "$session_name" "tmux-session"
+	coco record tmux rename-session "$session_name"
 fi
 
 branch=$(jq -r '.branch' <<<"$resp")
@@ -169,55 +256,13 @@ coco record git branch -m "$branch"
 
 default_remote="origin"
 if ! git remote get-url "$default_remote" >/dev/null 2>&1; then
-        fail "ERROR: 远端 '${default_remote}' 未配置。"
+	fail "ERROR: 远端 '${default_remote}' 未配置。"
 fi
 
-git fetch "$default_remote"
+coco record git fetch "$default_remote"
 
 default_branch_ref=$(git symbolic-ref -q --short "refs/remotes/${default_remote}/HEAD" || true)
 coco record git reset --hard "$default_branch_ref"
-```
-
-## 命令说明
-
-### coco metadata
-
-```bash
-coco metadata name=commit description="Git Commit with Proper Message" || exit 0
-```
-
-提供元信息，当不予执行时，退出码非零以中断执行。
-
-### coco record
-
-```bash
-coco record git status
-
-coco record "git branch -m $branch"
-```
-
-记录命令执行情况，收集输出等信息，最终会发给大模型。
-
-### coco tell && coco ask
-
-```bash
-fail() {
-        coco tell "$1"
-        exit 1
-}
-
-resp=$(
-        coco ask --schemas 'message:git commit message' <<EOF
-# 总结缓存的变更，并使用 git 提交合适的消息
-
-- 使用的语言，消息格式需要参考之前的提交
-- 总结的 git commit 消息内容需简明扼要，及专业
-EOF
-)
-
-message=$(jq -r '.message' <<<"$resp")
-escaped=$(printf '%q' "$message")
-coco record "git commit -F - <<< $escaped"
 ```
 
 分两种场景
